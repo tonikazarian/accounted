@@ -12,7 +12,9 @@
  * Inkorg like any receipt.
  *
  * - One item per Stripe invoice: a redelivered event finds the item it filed
- *   (channel_context.stripe_invoice_id) and stops.
+ *   (channel_context.stripe_invoice_id) and stops. Two deliveries at once
+ *   both pass that lookup; a unique index refuses the second insert, which
+ *   is answered the same way.
  * - Never a second copy: a company that already brings our invoices in
  *   itself gets nothing from this door. About half the paying companies
  *   forward Stripe's receipt mail to their inbox address or upload the PDF,
@@ -397,6 +399,24 @@ export async function deliverBillingInvoiceToInbox(
     })
     .select('id')
     .single()
+  if (insertError?.code === '23505') {
+    // A delivery of the same invoice running alongside this one passed the
+    // lookup above too and inserted first: idx_invoice_inbox_stripe_invoice_unique
+    // refuses this item. Answer as a redelivery is answered. The PDF this
+    // attempt archived stays: another intake may have reused it through the
+    // content dedupe in the meantime, and an unlinked copy is harmless.
+    const { data: filed, error: filedError } = await supabase
+      .from('invoice_inbox_items')
+      .select('id')
+      .eq('company_id', companyId)
+      .eq('channel_context->>stripe_invoice_id', invoice.id)
+      .limit(1)
+      .maybeSingle()
+    if (filedError) throw new Error(`inbox lookup failed: ${filedError.message}`)
+    const winner = filed as { id: string } | null
+    if (!winner) throw new Error(`inbox item insert failed: ${insertError.message}`)
+    return { inboxItemId: winner.id, skipped: 'already_filed' }
+  }
   if (insertError) throw new Error(`inbox item insert failed: ${insertError.message}`)
   const inboxItemId = (item as { id: string }).id
 

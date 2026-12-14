@@ -305,6 +305,23 @@ describe('deliverBillingInvoiceToInbox', () => {
     expect(uploadDocumentMock).not.toHaveBeenCalled()
   })
 
+  // Two deliveries of one event at once both pass the lookup; the unique
+  // index refuses the second insert.
+  it('answers a delivery that lost the race to file the same invoice as already filed, and keeps its archived copy', async () => {
+    enqueue({ data: { id: 'company-1', archived_at: null } })
+    enqueue({ data: null }) // the other delivery has not inserted yet
+    enqueue({ data: [] })
+    enqueue({ data: { user_id: 'user-owner' } })
+    enqueue({ error: { code: '23505', message: 'duplicate key value violates unique constraint "idx_invoice_inbox_stripe_invoice_unique"' } })
+    enqueue({ data: { id: 'inbox-concurrent' } })
+
+    const result = await deliver()
+
+    expect(result).toEqual({ inboxItemId: 'inbox-concurrent', skipped: 'already_filed' })
+    expect(recordDocumentArrivalMock).not.toHaveBeenCalled()
+    expect(proposeBankMatchMock).not.toHaveBeenCalled()
+  })
+
   // Measured 2026-10-26: about half the paying companies forward Stripe's
   // receipt mail to their inbox address or upload the PDF themselves, and
   // Stripe renders the PDF anew on every download (no content dedupe).
