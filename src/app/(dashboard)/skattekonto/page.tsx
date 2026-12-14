@@ -56,6 +56,7 @@ import { ArrowPathIcon, Square2StackIcon } from '@/components/icons'
 import { useCapability, useCompany } from '@/contexts/CompanyContext'
 import { createClient } from '@/lib/supabase/client'
 import { SKATTEKONTO_PAYMENT_COVER_STATUSES, skattekontoPaymentsCovering, type SkattekontoPaymentOrderCover } from '@/lib/payments/orders/skattekonto-underway'
+import { roundOre } from '@/lib/money'
 import { CAPABILITY } from '@/lib/entitlements/keys'
 import type {
   SkatteverketSaldoResponse,
@@ -690,16 +691,20 @@ export default function SkattekontoPage() {
   // deposits Skatteverket has booked; before they load, only a payment
   // executed after the fetch counts.
   const fetchedAtMs = saldo?.fetchedAt ? Date.parse(saldo.fetchedAt) : Number.NaN
+  // Every deposit Skatteverket booked, ignored here or not: ignoring a row
+  // hides it from the list, never the money from the saldo (the server reads
+  // its credits the same way, lib/worklist/categories.ts).
+  const bookedCredits = tx ? [...tx.booked, ...(tx.ignored ?? []).filter((row) => row.status === 'booked')] : null
   const paymentsCovering = skattekontoPaymentsCovering(
     skattekontoOrders,
     nextCharge?.due ?? null,
     Number.isFinite(fetchedAtMs) ? fetchedAtMs : null,
     Date.now(),
-    tx ? tx.booked : null,
+    bookedCredits,
   )
   const missing =
     nextCharge && saldoNow !== null && saldoNow < nextCharge.amount
-      ? Math.round((nextCharge.amount - saldoNow - paymentsCovering) * 100) / 100
+      ? roundOre(nextCharge.amount - saldoNow - paymentsCovering)
       : null
   const shortfall = missing !== null && missing > 0 ? missing : null
   // Without a charge the saldo does not cover, a saldo below zero is a debt
@@ -712,11 +717,11 @@ export default function SkattekontoPage() {
     null,
     Number.isFinite(fetchedAtMs) ? fetchedAtMs : null,
     Date.now(),
-    tx ? tx.booked : null,
+    bookedCredits,
   )
   const debtMissing =
     shortfall === null && saldoNow !== null && saldoNow < 0
-      ? Math.round((-saldoNow - debtCovering) * 100) / 100
+      ? roundOre(-saldoNow - debtCovering)
       : null
   const debt = debtMissing !== null && debtMissing > 0 ? debtMissing : null
 
