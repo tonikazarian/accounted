@@ -129,6 +129,12 @@ export interface PayoutPlanInput {
 const PROVIDER_LABELS: Record<WebshopPayout['platform'], string> = {
   kustom: 'Kustom',
   shopify: 'Shopify Payments',
+  klarna: 'Klarna',
+  svea: 'Svea',
+  nexi: 'Nexi',
+  sumup: 'SumUp',
+  walley: 'Walley',
+  qliro: 'Qliro',
 }
 
 /** The provider as the verifikat and the proposal name it. */
